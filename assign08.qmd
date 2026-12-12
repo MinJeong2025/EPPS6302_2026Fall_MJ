@@ -1,0 +1,274 @@
+---
+title: "Assignment 8 - Min Jeong"
+subtitle: "EPPS 6302"
+format: html
+execute:
+  warning: false
+  message: false
+---
+
+```{r setup}
+library(tidyverse)
+library(stringdist)
+library(logger)
+
+load("linkage_workspace.RData")
+```
+
+## Part 1
+### 1. What does the Fellegi–Sunter model estimate that the workshop’s weighted score does not?
+
+The Fellegi–Sunter model estimates the probabilities of field agreement among true matches and non-matches. Unlike the workshop’s weighted similarity score, it estimates the probability that two records represent the same individual, allowing researchers to quantify linkage uncertainty (Enamorado et al. 2019). 
+
+
+### 2. Why does the paper treat records with a unique ID differently from records without one?
+
+Records with a reliable shared unique ID can be linked directly through exact matching. Without such an ID, researchers must rely on other identifying fields, such as names and dates of birth, which may contain errors or missing values (Enamorado et al. 2019).
+
+
+## Part 2a
+```{r}
+corruption_results <- tibble(Metric = c("Rule 1", "Rule 2", "Rule 3", "Deterministic matches", "Probabilistic matches", "Total matches", "True positives", "False positives", "False negatives", "Precision", "Recall", "F1-score"), `10%` = c(90, 3, 3, 96, 3, 99, 99, 0, 1, 1, 0.99,0.995),  `20% (Baseline)` = c(80, 9, 4, 93, 4, 97, 97, 0, 3, 1, 0.97, 0.985),  `40%` = c(60, 19, 12, 91, 2, 93, 93, 0, 7, 1, 0.93, 0.964))
+
+knitr::kable(corruption_results, digits = 3)
+```
+
+As the corruption rate increased from 10% to 40%, recall decreased from 0.99 to 0.93, while precision remained unchanged. Recall changed the most because higher corruption rates increased the number of missed true matches.
+
+
+## Part 2b
+```{r}
+knitr::kable(comparison_2b, digits = 4)
+```
+
+Using the complete validation set did not change the results because it already contained only 100 true matches. However, using only the first 100 records in a larger validation set could produce misleading estimates of linkage performance.
+
+## Part 2c
+```{r}
+blocking_counts
+blocked_quality$metrics
+blocked_quality$confusion_matrix
+nrow(lost_matches)
+```
+
+| Metric | Without blocking | With blocking |
+|:---|---:|---:|
+| Candidate pairs | 165,649 | 19,030 |
+| True positives | 97 | 97 |
+| False positives | 0 | 0 |
+| False negatives | 3 | 3 |
+| Precision | 1.000 | 1.000 |
+| Recall | 0.970 | 0.970 |
+| F1-score | 0.985 | 0.985 |
+| True matches excluded by blocking | 0 | 0 |
+
+
+Blocking based on the first letter of standardized last names reduced the number of candidate pairs from 165,649 to 19,030 (88.51%). Precision, recall, and F1-score remained unchanged. No true matches were excluded by blocking. Therefore, blocking reduced the number of comparisons without reducing linkage quality in this simulation.
+
+
+## Part 2d
+
+```{r}
+weight_table
+weighted_quality$metrics
+weighted_quality$confusion_matrix
+```
+
+| Field | m | u | log(m/u) | Original weight | New weight |
+|:---|---:|---:|---:|---:|---:|
+| Last name | 0.93 | 0.0655 | 2.65 | 0.400 | 0.175 |
+| First name | 0.91 | 0.0595 | 2.73 | 0.300 | 0.180 |
+| Date of birth | 0.96 | 0.000056 | 9.75 | 0.300 | 0.644 |
+
+
+| Metric | Original weights | Data-driven weights |
+|:---|---:|---:|
+| Deterministic matches | 93 | 93 |
+| Probabilistic matches | 4 | 7 |
+| Total matches | 97 | 100 |
+| True positives | 97 | 100 |
+| False positives | 0 | 0 |
+| False negatives | 3 | 0 |
+| Precision | 1.000 | 1.000 |
+| Recall | 0.970 | 1.000 |
+| F1-score | 0.985 | 1.000 |
+
+The new weights were calculated using log(m/u) and normalized to sum to one. Date of birth received the highest weight (0.644) because it rarely matched between unrelated records. After applying the new weights, recall increased from 0.97 to 1.00, while precision remained unchanged at 1.00. All 100 true matches were identified without false positives. However, using the same validation set for weight estimation and evaluation may overestimate linkage performance.
+
+## Part 3a
+```{r}
+
+threshold_results <- readRDS("threshold_results.rds")
+chosen_threshold <- 0.95
+
+plot_threshold <- threshold_results %>%
+  select(threshold, precision, recall, f1) %>%
+  pivot_longer(-threshold, names_to = "Metric", values_to = "Value") %>%
+  mutate(Metric = recode(Metric,
+                         precision = "Precision",
+                         recall = "Recall",
+                         f1 = "F1-score")) %>%
+  ggplot(aes(x = threshold, y = Value,
+             color = Metric, linetype = Metric)) +
+  geom_line(linewidth = 1) +
+  geom_point(size = 1.5) +
+  geom_vline(xintercept = chosen_threshold, linetype = "dashed") +
+  scale_x_continuous(breaks = c(seq(0.70, 0.95, 0.05), 0.99)) +
+  labs(title = "Linkage Performance by Threshold",
+       x = "Match Score Threshold",
+       y = "Performance Metric") +
+  theme_minimal() +
+  theme(legend.position = "bottom",
+        plot.title = element_text(hjust = 0.5))
+
+plot_threshold
+```
+
+Precision, recall, and F1-score reached 1.00 at thresholds from 0.89 to 0.97. Below 0.89, precision decreased due to false positives. Above 0.97, recall decreased due to false negatives. The selected threshold of 0.95 is indicated by the dashed vertical line.
+
+## Part 3b
+
+- Selected threshold: 0.95
+- Prioritized metric: F1-score
+
+Thresholds between 0.89 and 0.97 achieved a precision,
+recall, and F1-score of 1.00. I selected 0.95 as a relatively
+conservative threshold within this range.
+
+I prioritized the F1-score because both false positives and false negatives can affect the estimated number of people appearing in both TRS and TEA. False positives can lead to overestimation by linking records belonging to different people, while false negatives can lead to underestimation by missing true matches.
+
+## Part 3c
+
+| Metric | Value |
+|:---|---:|
+| Total pairs | 2 |
+| True matches | 0 |
+| False matches | 2 |
+| Correct share | 0.00% |
+
+The REVIEW band was set between 0.85 and 0.95 to examine potential matches below the selected threshold. Two pairs fell within this range, but neither was a true match. Therefore, the correct share was 0%.
+Accepting these pairs would introduce two false positives without improving recall. Thus, the reviewer should reject both pairs in this simulation.
+
+## Part 4a
+```{r}
+false_positives <- weighted_matches %>%
+  anti_join(validation_set,
+            by = c("trs_record_id", "tea_record_id"))
+
+false_negatives <- validation_set %>%
+  anti_join(weighted_matches,
+            by = c("trs_record_id", "tea_record_id"))
+
+error_summary <- tibble(
+  Error = c("False positives", "False negatives"),
+  Count = c(nrow(false_positives), nrow(false_negatives)))
+
+error_summary
+```
+
+| Error type | Count |
+|:---|---:|
+| False positives | 0 |
+| False negatives | 0 |
+| Total errors | 0 |
+
+At the selected threshold of 0.95, no false positives or false negatives were identified. All 100 true matches were correctly linked. Therefore, it was not possible to list 10 cases of each error type or classify their causes. However, this result does not guarantee perfect linkage performance in real administrative data.
+
+## Part 4b
+| Measure | Count |
+|:---|---:|
+| Actual number of matches | 100 |
+| Estimated number of matches | 100 |
+| Overestimation (FP) | 0 |
+| Underestimation (FN) | 0 |
+| Net bias (FP - FN) | 0 |
+
+False positives would overestimate the number of people appearing in both datasets, while false negatives would underestimate it. At the selected threshold of 0.95, both error counts were zero. Therefore, the estimated number of matches was equal to the actual number, with no observed bias in this simulation.
+
+## Part 4c
+```{r}
+det_only_matches <- det_result$matches %>%
+  select(record_id_a, record_id_b) %>%
+  rename(trs_record_id = record_id_a,
+         tea_record_id = record_id_b)
+
+det_only_quality <- assess_linkage_quality(
+  det_only_matches, validation_set)
+
+det_only_quality$metrics
+det_only_quality$confusion_matrix
+
+additional_matches <- weighted_matches %>%
+  anti_join(det_only_matches,
+            by = c("trs_record_id", "tea_record_id"))
+
+additional_summary <- tibble(
+  total_added = nrow(additional_matches),
+  true_added = nrow(semi_join(additional_matches, validation_set,
+                            by = c("trs_record_id", "tea_record_id"))),
+  false_added = nrow(anti_join(additional_matches, validation_set,
+                             by = c("trs_record_id", "tea_record_id"))))
+
+additional_summary
+```
+
+
+| Metric | Deterministic only | Combined |
+|:---|---:|---:|
+| Total matches | 93 | 100 |
+| True positives | 93 | 100 |
+| False positives | 0 | 0 |
+| False negatives | 7 | 0 |
+| Precision | 1.000 | 1.000 |
+| Recall | 0.930 | 1.000 |
+| F1-score | 0.964 | 1.000 |
+
+The deterministic method identified 93 out of 100 true matches without any false positives. The probabilistic step identified seven additional true matches without introducing any false positives. As a result, recall increased from 0.93 to 1.00, and the F1-score increased from 0.964 to 1.00, while precision remained unchanged.
+
+These results show that probabilistic matching can recover true matches missed by deterministic rules.
+
+
+## Part 5. Report
+
+### Research Question and Method
+
+This study aims to identify individuals appearing in both the TRS and TEA datasets. Each simulated dataset contains 500 records, with 100 known true matches.
+
+Deterministic and probabilistic matching were combined to improve linkage performance. Blocking reduced the number of candidate pairs by 88.51% without excluding true matches. Data-driven weights were assigned to last name (0.175), first name (0.180), and date of birth (0.644).
+
+A threshold of 0.95 was selected based on the threshold curve in Part 3a. The F1-score was prioritized because both false positives and false negatives affect the estimated number of individuals appearing in both datasets.
+
+### Results
+
+| Method | Precision | Recall | F1-score |
+|:---|---:|---:|---:|
+| Deterministic | 1.000 | 0.930 | 0.964 |
+| Probabilistic | 1.000 | 0.070 | 0.131 |
+| Combined | 1.000 | 1.000 | 1.000 |
+
+Note: Recall is calculated against all 100 true matches. The probabilistic step recovered all seven remaining true matches after deterministic matching.
+
+Deterministic matching identified 93 true matches, while probabilistic matching recovered the remaining seven without introducing false positives. The combined method correctly identified all 100 true matches.
+
+### Limitations
+
+The results are based on simulated data and may not represent real administrative records. Using the same validation set for weight estimation, threshold selection, and evaluation may also overestimate linkage performance. If the validation set contains errors, the estimated precision and recall may be unreliable.
+
+Individuals with common names or frequently corrupted records may be more difficult to link correctly. Such differences could introduce bias into subsequent analyses. Therefore, perfect performance in this simulation does not guarantee the same results in real applications.
+
+
+## Data Note
+
+- **Source:** Simulated TRS and TEA datasets generated using `set.seed(42)`. Corruption rates of 10%, 20%, and 40% were tested, with 20% used as the baseline.
+- **Method:** Deterministic and probabilistic matching, blocking based on the first letter of the last name, data-driven weights, and a matching threshold of 0.95.
+- **Selection:** Each dataset contains 500 simulated records with 100 known true matches. The simulation does not fully represent the diversity and complexity of real administrative records.
+- **Known gaps:** The same validation set was used for calibration and evaluation, which may overestimate linkage performance. No independent validation was conducted.
+
+## Source Code
+
+The complete R script used for this assignment is available below.
+
+[Download R Source Code](record_linkage_workshop.R)
+
+
+ChatGPT was used to assist with modifying R code, debugging, organizing tables, and drafting interpretations and the report. The analysis was conducted in R using the simulated datasets.
